@@ -33,7 +33,7 @@
  only        connection (16 at most),  Sec-Fetch-Site, routes
                                        │
              a channel to the one      └──► src/ui/  index.html, app.js, app.css,
-             interpreter thread                      embedded with include_str!
+             interpreter thread                      publik-report.js, embedded with include_str!
  stdin ────► http::serve_stdio (--http-stdio): the same http::handle, no socket
 
  main.rs ──► publik.rs ──► curl ──► publikhq.com     before every mode: is this
@@ -43,12 +43,13 @@
  browser ──► POST /report ─┘
 ```
 
-`src/lib.rs` exposes the sixteen modules: the six of the language (`lexer`,
+`src/lib.rs` exposes the eighteen modules: the six of the language (`lexer`,
 `parser`, `interp`, `value`, `builtins`, `error`), the four of the
 evaluation protocol that cycle U0 added (`json`, `syntax`, `env`,
 `protocol`), the two of the UI server that cycle U1 added (`http`,
-`server`), cycle 12's `plot`, cycle 13's `editor` and `history`, and cycle
-U2's `files`. `src/ui/` holds the page's three files, which `http.rs` embeds.
+`server`), cycle 12's `plot`, cycle 13's `editor` and `history`, cycle U2's
+`files`, and cycle 18's `publik` and `publik_report`. `src/ui/` holds the
+page's four files, which `http.rs` embeds.
 `src/main.rs` is the CLI and REPL and, with `src/term.rs`, the raw-mode
 terminal module only the binary compiles, is the only code allowed to use
 `print!`. It runs everything, `--protocol` and `--ui` included, on a thread
