@@ -41,6 +41,43 @@ Build it with `cargo build --release` and the binary is
 `cargo install --git https://github.com/MH1044/splatcrab` to put `splatcrab`
 on your `PATH`. See `README.md` for the install detail.
 
+**Signing in.** SplatCrab is listed on publik (publikhq.com) and opens once
+you are signed in there. Run `splatcrab` in a terminal the first time and
+press Enter: the sign-in page opens in your browser, its address is printed
+in case it does not, and SplatCrab starts when you have signed in. All of it
+is written to stderr, so it never mixes into a script's output. After that
+nothing is shown, but every start, of a script, the REPL or any other mode,
+asks publik again whether this computer is signed in, through the program
+`curl`. So SplatCrab needs an internet connection when it starts, and none
+after that. When publik cannot be reached it offers to try again at a
+terminal, and elsewhere says so and exits 1.
+
+Where there is no terminal to ask at, a pipe or a scheduled job say, a
+computer that is not signed in runs nothing: stdout stays empty, the exit
+code is 1, and stderr says what to do:
+
+```text
+Error: SplatCrab opens once you are signed in with publik. Run splatcrab once in a terminal to sign in, then run this again.
+```
+
+publik counts that SplatCrab was opened, and every 30 minutes that it is
+still in use, with its version, your system and processor type, a random ID
+and this computer's key; never your code, your variables, your files or your
+history. `DO_NOT_TRACK=1` or `PUBLIK_TELEMETRY=0` in the environment turns
+the counting off, and the check at each start stays. `README.md` lists
+everything that is sent and where the key is kept; deleting that file signs
+the computer out.
+
+**Reporting a bug.** `splatcrab report` needs no sign-in, so it can report a
+sign-in that fails. It asks what went wrong, for up to three screenshots and
+for an email address, both optional, shows what else goes with the report
+(the version of SplatCrab and of your system, and this computer's publik key
+when there is one), and sends it only when you answer `y`. A screenshot goes
+as the file is, without its name but with any details a camera or a program
+wrote into it. When the report cannot be sent it says why and offers to send
+it again. A script of your own named `report` runs as
+`splatcrab ./report`.
+
 **A script.** Put statements in a `.m` file and pass it:
 
 ```matlab
@@ -71,7 +108,7 @@ keeps the newest 1000 entries; an entry of more than 64 KiB still runs but
 is not kept, and only the last 4 MiB of the file is read, a longer file
 being cut back to the entries kept. Piped input is read as plain lines.
 `splatcrab --help` lists the options and `splatcrab --version` prints the
-version.
+version, signed in or not.
 
 ```
 SplatCrab 0.1.0  (type 'exit' to quit)
@@ -98,9 +135,10 @@ people: it is what the graphical interface will speak. It reads one JSON
 object per line on stdin and writes one JSON object per line on stdout, each
 answer flushed before the next line is read, all against one session, so a
 variable one request assigns is there for the next. Blank lines are skipped.
-It writes nothing to stderr and exits 0 at end of input, whatever the
-requests did: a failed evaluation and a line that is not a request are both
-answers, and the session goes on.
+Once started, signed in with publik as every mode must be, it writes nothing
+to stderr and exits 0 at end of input, whatever the requests did: a failed
+evaluation and a line that is not a request are both answers, and the
+session goes on.
 
 There are thirteen operations. `eval` runs `code` as a REPL entry, possibly
 several lines, and answers with the output it would have printed (`out`)
@@ -339,6 +377,14 @@ tab with unsaved changes asks whether to save, discard them or cancel,
 and leaving the page with an unsaved tab brings up the browser's own
 warning.
 
+The bug at the top right opens Report a Bug, which asks what
+`splatcrab report` asks. A screenshot can be chosen, pasted or dropped; the
+page makes it smaller, which leaves its file's name and details behind. Under
+"Also sent" is everything else that goes: the version of SplatCrab and of
+your system, the window's size, the kind and place of the page's own last
+errors, and this computer's publik key. Your text stays until it is sent,
+also when you close the page, and a report can be sent while an entry runs.
+
 The splitters between the panes move with the pointer or, once focused,
 with the arrow keys, and a narrow window stacks the panes in one column,
 the command window first and the editor after it. The server runs until
@@ -347,18 +393,21 @@ you stop it with Ctrl+C.
 The part after `#` is the session token, fresh on every run. The page reads
 it from the address and sends it back with every request; nothing without it
 is ever run. The server listens on the loopback address `127.0.0.1` only,
-so no other machine can reach it, and because any web page you visit could
+so no other machine can reach it. The page itself reaches no other server;
+a bug report goes to this one, as `POST /report`, which sends it on to
+publik. Because any web page you visit could
 still send requests to a local port, every request must name this server in
 its `Host` header and, when it sends an `Origin`, there too; a request to run
 code, list a folder, read or save a file, read or add to the history, see a
-figure or move the current folder must also carry the token. A request a
+figure, move the current folder or send a bug report must also carry the
+token. A request a
 browser marks as made by another site (its `Sec-Fetch-Site` header is
 anything but `same-origin`) is refused even with the token; a client that
 sends no such header, a script, is unaffected.
 Anything else is refused `403 Forbidden` before the interpreter sees
-it. The page, its script and its stylesheet need no token: they hold nothing
-secret. The page runs only its own script, and shows a figure as an image
-made from its SVG by that script, the one kind of image source it admits
+it. The page, its scripts and its stylesheet need no token: they hold nothing
+secret. The page runs only its own scripts, and shows a figure as an image
+made from its SVG by them, the one kind of image source it admits
 beyond its own server.
 
 Under the page, the server speaks the evaluation protocol over HTTP: each
@@ -6220,7 +6269,9 @@ A script that fails prints `Error: Line N: <message>` to stderr and exits 1.
 stdout is flushed first, so everything that ran before the failure is visible.
 The exit code is what a caller can rely on: 0 when the script ran to its end
 or to a bare `exit`, 1 for an error, `n` for `exit(n)`, and the REPL the same
-at its end. Any other code, 101 for a panic or 134 for an abort, is a bug in
+at its end. A start that is refused, because this computer is not signed in
+with publik or publik cannot be reached, is 1 too, with nothing on stdout.
+Any other code, 101 for a panic or 134 for an abort, is a bug in
 SplatCrab.
 
 ```matlab

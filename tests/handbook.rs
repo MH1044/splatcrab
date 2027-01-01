@@ -10,6 +10,9 @@
 //! as the golden harness normalises: CRLF to LF, trailing whitespace stripped
 //! per line, trailing blank lines dropped.
 //!
+//! The binary runs signed in with the stand-in for publik of
+//! `tests/common/` (cycle 18), as the golden cases do.
+//!
 //!   cargo test --test handbook
 //!
 //! This replaced `tools/verify_handbook.py`, so the handbook is checked on
@@ -18,11 +21,15 @@
 //! change was deliberate, paste the binary's real output and reread the prose
 //! around it; if it was not, the code is wrong.
 
+mod common;
+
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
+
+use common::FakePublik;
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 /// Mismatches printed in full; the rest are counted.
@@ -93,8 +100,9 @@ fn normalize(s: &str) -> String {
 
 /// Runs one script, returning stdout then stderr, or `None` on a timeout.
 /// Both pipes are drained on threads so a large output cannot deadlock.
-fn run(script: &Path, dir: &Path) -> Option<String> {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_splatcrab"))
+fn run(script: &Path, dir: &Path, publik: &FakePublik) -> Option<String> {
+    let mut child = publik
+        .splatcrab()
         .arg(script)
         .current_dir(dir)
         .stdin(Stdio::null())
@@ -158,6 +166,7 @@ fn handbook_examples_print_what_the_handbook_says() {
     let work: PathBuf = Path::new(env!("CARGO_TARGET_TMPDIR")).join("handbook");
     fs::create_dir_all(&work).expect("create the handbook work directory");
 
+    let publik = FakePublik::signed_in();
     let mut report = String::new();
     let (mut checked, mut skipped, mut failed) = (0, 0, 0);
     for (n, ex) in examples.iter().enumerate() {
@@ -168,7 +177,7 @@ fn handbook_examples_print_what_the_handbook_says() {
         checked += 1;
         let path = work.join(format!("example{n:03}.m"));
         fs::write(&path, format!("{}\n", ex.script)).expect("write the example");
-        let actual = match run(&path, &work) {
+        let actual = match run(&path, &work, &publik) {
             Some(out) => normalize(&out),
             None => "<<TIMED OUT>>".to_string(),
         };

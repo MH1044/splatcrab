@@ -13,21 +13,25 @@
 //! | Route | Method | Answer |
 //! |---|---|---|
 //! | `/` | `GET` | the page, with its `Content-Security-Policy` |
-//! | `/app.js`, `/app.css` | `GET` | the page's script and stylesheet |
+//! | `/app.js`, `/publik-report.js`, `/app.css` | `GET` | the page's scripts and stylesheet |
 //! | `/api` | `POST` | [`protocol::respond`] to the body, less its newline |
+//! | `/report` | `POST` | [`publik_report::answer`] to the body (cycle 18) |
 //!
 //! Every request must name this server in `Host`, and in `Origin` when it
-//! sends one; `/api` also needs the session token in `X-SplatCrab-Token`,
+//! sends one; `/api` and `/report` also need the session token in `X-SplatCrab-Token`,
 //! since cycle U3 a `Sec-Fetch-Site` of `same-origin` when it has one, and
 //! a JSON content type. A request that fails a check is answered with an
-//! error status before the interpreter is touched: only the last line of
-//! [`handle`] reaches it.
+//! error status before the interpreter is touched: only the `/api` arm of
+//! [`handle`] reaches it. A bug report never does, so [`report`] answers it
+//! without one, and `server.rs` has it answered while an evaluation runs.
 
 use std::io::{self, BufRead, Read, Write};
 
 use crate::error;
 use crate::interp::Interp;
 use crate::protocol;
+use crate::publik::Publik;
+use crate::publik_report;
 
 /// The request line and headers together, blank line included, may be at
 /// most this many bytes; one more is `431`.
@@ -37,9 +41,10 @@ pub const MAX_HEAD: usize = 16 * 1024;
 /// `413`, answered without reading the body.
 pub const MAX_BODY: usize = 8 * 1024 * 1024;
 
-/// The page, its script and its stylesheet, embedded in the binary.
+/// The page, its scripts and its stylesheet, embedded in the binary.
 pub const PAGE: &str = include_str!("ui/index.html");
 pub const SCRIPT: &str = include_str!("ui/app.js");
+pub const REPORT_SCRIPT: &str = include_str!("ui/publik-report.js");
 pub const STYLE: &str = include_str!("ui/app.css");
 
 /// Sent with the page only: no inline script or style, nothing from another
@@ -359,6 +364,54 @@ fn wrong_method(allow: &str) -> Vec<u8> {
     response(status, TEXT, status.text().as_bytes(), false, Some(allow))
 }
 
+/// A whole request that names this server: its head and its body, or the
+/// response that refuses it.
+fn admit<'a>(request: &'a [u8], cfg: &Config) -> Result<(Head<'a>, &'a [u8]), Vec<u8>> {
+    let head = parse_head(request).map_err(refuse)?;
+    // RFC 9112 asks for 400 when a request carries more than one Host.
+    if head.single("Host").is_err() {
+        return Err(refuse(Status::BadRequest));
+    }
+    let Some(body) = request[head.len..].get(..head.content_length) else {
+        // The input ended before the body did.
+        return Err(refuse(Status::BadRequest));
+    };
+    if !host_ok(&head, cfg) || !origin_ok(&head, cfg) {
+        return Err(refuse(Status::Forbidden));
+    }
+    Ok((head, body))
+}
+
+/// The checks of a request that does something, `/api` and `/report`: the
+/// response that refuses it, or `None`. The static routes are not checked,
+/// since a navigation to the page is not a same-origin request.
+fn refused_post(head: &Head, cfg: &Config) -> Option<Vec<u8>> {
+    if head.method != b"POST" {
+        Some(wrong_method("POST"))
+    } else if !token_ok(head, cfg) || !same_origin_fetch(head) {
+        Some(refuse(Status::Forbidden))
+    } else if !json_body(head) {
+        Some(refuse(Status::UnsupportedMediaType))
+    } else {
+        None
+    }
+}
+
+/// The response to a request for `/report` (cycle 18), and `None` for any
+/// other, which [`handle`] answers. It needs no interpreter, so a report
+/// about an entry that never ends can be sent while it runs.
+pub fn report(request: &[u8], cfg: &Config) -> Option<Vec<u8>> {
+    let (head, body) = admit(request, cfg).ok()?;
+    if head.path != b"/report" {
+        return None;
+    }
+    Some(refused_post(&head, cfg).unwrap_or_else(|| {
+        let text = String::from_utf8_lossy(body);
+        let reply = publik_report::answer(&Publik::from_env(), &text).to_string();
+        response(Status::Ok, JSON, reply.as_bytes(), false, None)
+    }))
+}
+
 /// The response to one request.
 ///
 /// `request` is the whole request: the head, then at least `Content-Length`
@@ -366,21 +419,13 @@ fn wrong_method(allow: &str) -> Vec<u8> {
 /// The interpreter is reached only by a well-formed `POST /api` that passed
 /// every check.
 pub fn handle(request: &[u8], it: &mut Interp, cfg: &Config) -> Vec<u8> {
-    let head = match parse_head(request) {
-        Ok(head) => head,
-        Err(status) => return refuse(status),
-    };
-    // RFC 9112 asks for 400 when a request carries more than one Host.
-    if head.single("Host").is_err() {
-        return refuse(Status::BadRequest);
+    if let Some(reply) = report(request, cfg) {
+        return reply;
     }
-    let Some(body) = request[head.len..].get(..head.content_length) else {
-        // The input ended before the body did.
-        return refuse(Status::BadRequest);
+    let (head, body) = match admit(request, cfg) {
+        Ok(admitted) => admitted,
+        Err(reply) => return reply,
     };
-    if !host_ok(&head, cfg) || !origin_ok(&head, cfg) {
-        return refuse(Status::Forbidden);
-    }
     let get = head.method == b"GET";
     let file = |content_type: &str, text: &str, csp: bool| {
         response(Status::Ok, content_type, text.as_bytes(), csp, None)
@@ -388,16 +433,13 @@ pub fn handle(request: &[u8], it: &mut Interp, cfg: &Config) -> Vec<u8> {
     match head.path {
         b"/" if get => file(HTML, PAGE, true),
         b"/app.js" if get => file(JS, SCRIPT, false),
+        b"/publik-report.js" if get => file(JS, REPORT_SCRIPT, false),
         b"/app.css" if get => file(CSS, STYLE, false),
-        b"/" | b"/app.js" | b"/app.css" => wrong_method("GET"),
-        b"/api" if head.method != b"POST" => wrong_method("POST"),
-        b"/api" if !token_ok(&head, cfg) => refuse(Status::Forbidden),
-        // After the token and before the content type; the static routes
-        // are not checked, since a navigation to the page is not a
-        // same-origin request.
-        b"/api" if !same_origin_fetch(&head) => refuse(Status::Forbidden),
-        b"/api" if !json_body(&head) => refuse(Status::UnsupportedMediaType),
+        b"/" | b"/app.js" | b"/publik-report.js" | b"/app.css" => wrong_method("GET"),
         b"/api" => {
+            if let Some(reply) = refused_post(&head, cfg) {
+                return reply;
+            }
             // Decoded leniently, as `--protocol` decodes a line: invalid
             // UTF-8 becomes U+FFFD and, outside a string, a malformed
             // request, which is an answer.
@@ -737,6 +779,7 @@ mod tests {
         for (path, ty, text) in [
             ("/", HTML, PAGE),
             ("/app.js", JS, SCRIPT),
+            ("/publik-report.js", JS, REPORT_SCRIPT),
             ("/app.css", CSS, STYLE),
         ] {
             let r = one(&get(path));
@@ -1431,6 +1474,93 @@ mod tests {
             r#"id="split-mid" class="splitter" role="separator" aria-orientation="horizontal""#
         ));
         assert!(PAGE.contains(r#"<textarea id="code" wrap="off""#));
+    }
+
+    /// Cycle 18: the bug report's script keeps to the page's rules. It makes
+    /// its two icons as SVG elements from its own constants, which is why it
+    /// is not in `app.js`; its one colour is the paper under a screenshot's
+    /// transparent parts; and it sends to this server alone.
+    #[test]
+    fn the_report_page_keeps_to_the_pages_rules() {
+        assert!(PAGE.contains(r#"<script src="/publik-report.js" defer></script>"#));
+        assert!(PAGE.contains(
+            r#"id="report-open" class="round" title="Report a Bug" aria-label="Report a Bug""#
+        ));
+        assert!(PAGE.contains(r#"<dialog id="report" aria-labelledby="report-title">"#));
+        for never in [
+            "innerHTML",
+            "outerHTML",
+            "insertAdjacentHTML",
+            "document.write",
+            "eval(",
+            "new Function",
+            "alert(",
+            "confirm(",
+            "setAttribute('style'",
+            "https://",
+            "localStorage",
+        ] {
+            assert!(!REPORT_SCRIPT.contains(never), "{never}");
+        }
+        assert_eq!(REPORT_SCRIPT.matches("http://").count(), 1);
+        assert!(REPORT_SCRIPT.contains("'http://www.w3.org/2000/svg'"));
+        assert_eq!(colours_in(REPORT_SCRIPT, false), ["#fff"]);
+        assert_eq!(REPORT_SCRIPT.matches("fetch(").count(), 1);
+        assert!(REPORT_SCRIPT.contains("fetch('/report'"));
+        assert!(REPORT_SCRIPT.contains(TOKEN_HEADER));
+        // Nobody has agreed to answer in any time.
+        for file in [PAGE, REPORT_SCRIPT, include_str!("publik_report.rs")] {
+            assert!(!file.contains("24 hours"));
+        }
+        // Every id the script asks for is the page's.
+        for part in REPORT_SCRIPT.split("byId('").skip(1) {
+            let id = part.split('\'').next().unwrap_or_default();
+            assert!(PAGE.contains(&format!("id=\"{id}\"")), "{id}");
+        }
+    }
+
+    /// Cycle 18: `/report` passes every check `/api` passes, and [`report`]
+    /// answers it alone.
+    #[test]
+    fn a_report_is_checked_as_an_evaluation_is() {
+        let body = r#"{"op":"nothing"}"#;
+        let post = |headers: &str| {
+            let n = body.len();
+            format!("POST /report HTTP/1.1\r\n{headers}Content-Length: {n}\r\n\r\n{body}")
+        };
+        let good = one(&post(GOOD));
+        assert_eq!(good.status, "HTTP/1.1 200 OK");
+        assert_eq!(good.text(), r#"{"ok":false,"error":"Not a report."}"#);
+        for (headers, status) in [
+            (
+                "Host: 127.0.0.1:8123\r\nContent-Type: application/json\r\n".to_string(),
+                "403 Forbidden",
+            ),
+            (format!("{GOOD}Origin: null\r\n"), "403 Forbidden"),
+            (
+                format!("{GOOD}Sec-Fetch-Site: cross-site\r\n"),
+                "403 Forbidden",
+            ),
+            (
+                GOOD.replace("application/json", "text/plain"),
+                "415 Unsupported Media Type",
+            ),
+        ] {
+            assert_refused(&one(&post(&headers)), status);
+        }
+        let get = one(&get("/report"));
+        assert_refused(&get, "405 Method Not Allowed");
+        assert_eq!(get.header("Allow"), Some("POST"));
+
+        assert!(report(post(GOOD).as_bytes(), &cfg()).is_some());
+        for other in [
+            api("{}"),
+            self::get("/"),
+            self::get("/nope"),
+            "x".to_string(),
+        ] {
+            assert!(report(other.as_bytes(), &cfg()).is_none(), "{other}");
+        }
     }
 
     /// Cycle U4: a figure reaches the page as an image of a `blob:` URL the

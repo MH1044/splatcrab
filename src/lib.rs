@@ -27,6 +27,11 @@
 //! desktop's file browser, by the confinement rule its module comment
 //! records; since cycle U3 it also reads, writes and runs one file there
 //! for the desktop's editor, by the same rule.
+//!
+//! Since cycle 18, `publik` is the sign-in every mode of the binary asks
+//! for before it starts, and the count of its use, and `publik_report` the
+//! bug report of `splatcrab report` and the desktop: the only two modules
+//! that reach the network, both through the system's `curl`.
 
 pub mod builtins;
 pub mod editor;
@@ -41,6 +46,8 @@ pub mod lexer;
 pub mod parser;
 pub mod plot;
 pub mod protocol;
+pub mod publik;
+pub mod publik_report;
 pub mod server;
 pub mod syntax;
 pub mod value;

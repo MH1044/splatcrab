@@ -45,3 +45,11 @@ jobs:
 
       - name: Test
         run: cargo test --locked
+
+      # A release build can only ask publikhq.com; these show that it lets
+      # nobody past its sign-in, without reaching it.
+      - name: Release build, sign-in
+        run: cargo test --release --locked --test publik
+
+      - name: Release build, publik app token
+        run: cargo test --release --locked --test publik -- --ignored

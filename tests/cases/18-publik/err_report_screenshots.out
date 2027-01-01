@@ -1,0 +1,18 @@
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 67
+Cache-Control: no-store
+X-Content-Type-Options: nosniff
+Referrer-Policy: no-referrer
+Connection: close
+
+{"ok":false,"error":"A screenshot is a PNG, JPEG or WebP picture."}
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 88
+Cache-Control: no-store
+X-Content-Type-Options: nosniff
+Referrer-Policy: no-referrer
+Connection: close
+
+{"ok":false,"error":"A report takes at most 3 screenshots, of at most 3.9 MB together."}

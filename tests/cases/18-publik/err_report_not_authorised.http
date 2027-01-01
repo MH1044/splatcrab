@@ -1,0 +1,35 @@
+% covers: POST /report passes the checks of /api: the method, the token, the origin, where it came from and its type
+GET /report HTTP/1.1
+Host: 127.0.0.1:8123
+Content-Length: 0
+
+
+POST /report HTTP/1.1
+Host: 127.0.0.1:8123
+Content-Type: application/json
+Content-Length: 102
+
+{"op":"send","text":"The plot is upside down.","also":"SplatCrab on Test","email":"","screenshots":[]}
+POST /report HTTP/1.1
+Host: 127.0.0.1:8123
+X-SplatCrab-Token: test-token
+Content-Type: application/json
+Origin: http://evil.example
+Content-Length: 102
+
+{"op":"send","text":"The plot is upside down.","also":"SplatCrab on Test","email":"","screenshots":[]}
+POST /report HTTP/1.1
+Host: 127.0.0.1:8123
+X-SplatCrab-Token: test-token
+Content-Type: application/json
+Sec-Fetch-Site: cross-site
+Content-Length: 102
+
+{"op":"send","text":"The plot is upside down.","also":"SplatCrab on Test","email":"","screenshots":[]}
+POST /report HTTP/1.1
+Host: 127.0.0.1:8123
+X-SplatCrab-Token: test-token
+Content-Type: text/plain
+Content-Length: 102
+
+{"op":"send","text":"The plot is upside down.","also":"SplatCrab on Test","email":"","screenshots":[]}

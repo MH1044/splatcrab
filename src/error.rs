@@ -2182,6 +2182,115 @@ pub fn cannot_listen(port: u16, e: &std::io::Error) -> MError {
     MError::new(format!("Cannot listen on 127.0.0.1:{}: {}", port, e))
 }
 
+// The sign-in with publik (cycle 18), which `main.rs` reports as
+// `Error: <msg>` on stderr before exiting 1, and the bug report, which the
+// terminal and the desktop show as they stand.
+
+/// Not signed in, and no terminal to ask at.
+pub fn publik_sign_in_first() -> MError {
+    MError::new(
+        "SplatCrab opens once you are signed in with publik. \
+         Run splatcrab once in a terminal to sign in, then run this again.",
+    )
+}
+
+/// The person left the sign-in.
+pub fn publik_not_signed_in() -> MError {
+    MError::new("SplatCrab opens once you are signed in with publik.")
+}
+
+pub fn publik_unreachable() -> MError {
+    MError::new(
+        "publik is not reachable. Check your internet connection: \
+         SplatCrab asks publik each time it starts.",
+    )
+}
+
+/// publik answered, with no sentence of its own.
+pub fn publik_status(status: u16) -> MError {
+    MError::new(format!(
+        "publik could not answer (status {}). Try again in a few minutes.",
+        status
+    ))
+}
+
+/// publik took the request for a key and sent none.
+pub fn publik_no_key() -> MError {
+    MError::new("publik could not set up this computer. Try again in a few minutes.")
+}
+
+/// Built while `publik-app-token.txt` was empty.
+pub fn publik_no_token() -> MError {
+    MError::new(
+        "This build of SplatCrab has no publik app token, so it cannot sign you in. \
+         Install SplatCrab again from https://github.com/MH1044/splatcrab.",
+    )
+}
+
+pub fn publik_no_folder() -> MError {
+    MError::new("There is no folder to keep the publik sign-in in: HOME is not set.")
+}
+
+pub fn publik_cannot_save(path: &std::path::Path, e: &std::io::Error) -> MError {
+    MError::new(format!(
+        "The publik sign-in could not be saved in {}: {}",
+        path.display(),
+        e
+    ))
+}
+
+pub fn curl_missing() -> MError {
+    MError::new(
+        "SplatCrab reaches publik through the program curl, which is not on this computer. \
+         Install curl, then run splatcrab again.",
+    )
+}
+
+/// `curl` is there and did not run.
+pub fn curl_failed(e: &std::io::Error) -> MError {
+    MError::new(format!("The program curl could not be run: {}", e))
+}
+
+pub fn report_length() -> MError {
+    MError::new("Write 10 to 4000 characters about what went wrong.")
+}
+
+pub fn report_email() -> MError {
+    MError::new("Check the email address.")
+}
+
+/// A file publik does not take as a screenshot.
+pub fn report_picture() -> MError {
+    MError::new("A screenshot is a PNG, JPEG or WebP picture.")
+}
+
+pub fn report_pictures() -> MError {
+    MError::new("A report takes at most 3 screenshots, of at most 3.9 MB together.")
+}
+
+/// The file the report is handed to `curl` in.
+pub fn report_not_written(e: &std::io::Error) -> MError {
+    MError::new(format!("The report could not be prepared: {}", e))
+}
+
+pub fn report_unreachable() -> MError {
+    MError::new("publik is not reachable. Check your internet connection and try again.")
+}
+
+pub fn report_refused() -> MError {
+    MError::new("publik could not take the report. Try again in a few minutes.")
+}
+
+/// The input of `splatcrab report` ended before the last question.
+pub fn report_not_sent() -> MError {
+    MError::new("The report was not sent.")
+}
+
+/// A `POST /report` that is not one of the page's.
+pub fn report_malformed() -> MError {
+    MError::new("Not a report.")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2343,7 +2452,7 @@ mod tests {
     /// `format!`.
     #[test]
     fn no_source_file_builds_an_error_message_of_its_own() {
-        const FILES: [(&str, &str); 30] = [
+        const FILES: [(&str, &str); 32] = [
             ("lexer.rs", include_str!("lexer.rs")),
             ("files.rs", include_str!("files.rs")),
             ("parser.rs", include_str!("parser.rs")),
@@ -2358,6 +2467,8 @@ mod tests {
             ("protocol.rs", include_str!("protocol.rs")),
             ("http.rs", include_str!("http.rs")),
             ("server.rs", include_str!("server.rs")),
+            ("publik.rs", include_str!("publik.rs")),
+            ("publik_report.rs", include_str!("publik_report.rs")),
             ("builtins/args.rs", include_str!("builtins/args.rs")),
             ("builtins/core.rs", include_str!("builtins/core.rs")),
             ("builtins/math.rs", include_str!("builtins/math.rs")),

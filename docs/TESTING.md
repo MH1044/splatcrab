@@ -10,6 +10,9 @@ the pieces that are awkward to reach from a script.
     cargo test --test golden         # golden cases only
     cargo test --test handbook       # every docs/HANDBOOK.md example
     cargo test --test ui_server      # the UI server over a real socket
+    cargo test --test publik         # the sign-in and the bug report
+    cargo test --release --test publik                 # the same of a release build
+    cargo test --release --test publik -- --ignored    # the app token is in place
 
     GOLDEN_FILTER=03-indexing cargo test --test golden     # one module
     UPDATE_GOLDEN=1 GOLDEN_FILTER=03-indexing cargo test --test golden
@@ -136,6 +139,37 @@ and nothing else. A `.history` file
 is in the format `src/history.rs` records, one entry per line with `\`,
 `\n` and `\r` escaped, so it holds backslashes: write it with the Write
 tool, never a Git Bash heredoc.
+
+### The sign-in with publik
+
+Every mode of the binary asks publik whether this computer is signed in
+before it does anything (cycle 18), and no test contacts publikhq.com or
+reads this computer's own sign-in. `tests/common/mod.rs` is a stand-in: a
+server on `127.0.0.1` that answers publik's four calls and keeps what it was
+sent, and a folder of its own in the place of the one publik's apps share.
+`FakePublik::signed_in()` makes one, and its `splatcrab()` is the built
+binary pointed at it, with the counting off. So a golden case, a handbook
+example and a `--ui` server each go through the whole gate, `curl` included,
+and nothing skips it. A new test that starts the binary must do the same.
+
+The binary is pointed by `PUBLIK_ORIGIN`, which only a debug build reads:
+in a release build it would be a way past the gate. So the integration tests
+need a debug build, and say so in a release one. `tests/publik.rs` holds both
+to that. In a debug build it runs every mode signed out, signed in, with a
+key publik does not know and with publik out of reach, the counting and its
+switches, and `splatcrab report` through its questions. In a release build,
+with an environment that says everything that could tempt it, every mode
+refuses, the stand-in is never asked, and with a key it asks
+`publikhq.com:443` and nobody else, which is seen by making the stand-in its
+proxy; the binary does not hold the name `PUBLIK_ORIGIN` at all. The ignored
+test, `the_build_has_its_publik_app_token`, fails while
+`publik-app-token.txt` is empty; CI runs it as a step of its own.
+
+The cases in `tests/cases/18-publik/` are `.http` sessions of `POST /report`,
+answered by the stand-in.
+
+The golden runner runs up to four modules at once; the cases of one module
+run in order, since they share its folder.
 
 ## The exit code
 
@@ -492,6 +526,18 @@ Each source file carries its own `#[cfg(test)] mod tests` at the bottom.
   20,000 drawn from a fixed generator; and 100,000 components, `.`s and
   `..`s among them, normalised to the right text within a bound, on a
   verbatim path and a plain one.
+- `publik.rs`, since cycle 18, against the stand-in of `tests/common/`: a
+  first start that signs in, with nothing sent before the answer; a person
+  who leaves; a sign-in that never comes; a key publik does not know; publik
+  in trouble, in its own words less their control characters; a build with
+  no token and a computer with nowhere to keep the key; the terminal's
+  questions; the pages it will open; an event's members, exactly, and the
+  switches that stop it; the quoting of a `curl` configuration; the IDs.
+- `publik_report.rs`, since cycle 18: a form byte for byte, the bounds of
+  the text, the address and the screenshots, base64, and a request that is
+  not a report.
+- `http.rs`, since cycle 18: `/report` refused wherever `/api` is, and a
+  static test that `publik-report.js` keeps to the page's rules.
 - `server.rs`: the token's form and freshness, the URL, and since cycle U2
   the connection bound (sixteen slots, the seventeenth refused, a slot freed
   from another thread free again) and the interpreter loop answering jobs in
@@ -499,7 +545,7 @@ Each source file carries its own `#[cfg(test)] mod tests` at the bottom.
 
 ## The socket test
 
-`tests/ui_server.rs` is the one test that opens a socket. It spawns
+`tests/ui_server.rs` is the test of the server's own socket. It spawns
 `splatcrab --ui --port 0 --no-browser --token itest`, reads the port from the
 line the server prints, and talks to `127.0.0.1` over `std::net::TcpStream`:
 an `eval` round trip, a `403` without the token and for a foreign `Host`, and
@@ -518,7 +564,9 @@ root, and checks the page's `Content-Security-Policy` exactly, `default-src
 'self'; img-src 'self' blob:; frame-ancestors 'none'`. Every server it
 starts has `SPLATCRAB_HISTORY` pointing at a file of its own. The child is
 killed by a guard's `Drop`, so an assertion that fails still kills it, and
-the fixture is removed the same way; the test binds nothing itself. It also
+the fixture is removed the same way; the test binds nothing itself but the
+stand-in for publik. Since cycle 18 a bug report is sent over the socket with
+a screenshot, one publik refuses, and one while an entry runs. It also
 runs the bad-option refusals of `--ui` and `--http-stdio`, which no golden
 case can reach, since every case runs with fixed flags.
 

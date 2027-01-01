@@ -11,6 +11,7 @@
 *.md   text eol=lf
 *.yml  text eol=lf
 *.toml text eol=lf
+publik-app-token.txt text eol=lf
 src/ui/* text eol=lf
 tests/cases/U2-ui-desktop/tree/** binary
 *.history text eol=lf

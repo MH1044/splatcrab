@@ -49,7 +49,7 @@ and the table names the cycle that owns it.
 | 15 | [verify-first](modules/15-verify-first.md) | The rows marked verify first, taken to their MathWorks pages: `isequal` of handles, cells and structs, transposed cells and structs, `sum` and `mean` along a dimension of size 1, `any` and `all` past `ndims`, text functions refusing a char matrix; the rest pinned or cited as unsettled | Done (2026-09-30) |
 | 16 | [hex-binary-literals](modules/16-hex-binary-literals.md) | `0x2A` and `0b101010` literals with the eight integer-type suffixes and two's complement, each stored as the double its value is | Done (2026-09-30) |
 | 17 | [history-bound](modules/17-history-bound.md) | The history file bounded in bytes: an entry of at most 64 KiB is kept, and at most the last 4 MiB of the file is read, and the file compacted to it | Done (2026-09-30) |
-| 18 | [publik](modules/18-publik.md) | Sign in with publik before every mode, the count of its use, and Report a Bug at the terminal and in the desktop: the first time SplatCrab uses the network | Planned |
+| 18 | [publik](modules/18-publik.md) | Sign in with publik before every mode, the count of its use, and Report a Bug at the terminal and in the desktop: the first time SplatCrab uses the network | Done (2027-01-01) |
 
 ## The U series: the interface
 
@@ -98,7 +98,9 @@ seconds and has no supply chain. In exchange, several things are hand-written
 that would otherwise be a line in a manifest: an SVG writer and a store-only
 PNG encoder (12), a regular-expression engine and an inflate (11), an HTTP
 server and a JSON writer (U1), and raw FFI rather than a crate wherever the
-operating system has to be asked something (02, 13).
+operating system has to be asked something (02, 13). HTTPS is the one thing
+not written by hand: cycle 18's calls to publik go through the system's
+`curl`, a program the binary starts and not a part of it.
 
 The cost is unevenly distributed, and the interface pays the most. That is
 understood and accepted. If a cycle ever concludes the rule cannot be held, it

@@ -99,8 +99,54 @@ Settled at planning:
   included, and nothing skips it, in any build.
 - **The computer's name is not sent.** publik's reference module sends it;
   it is a person's own, and publik does not need it.
+- **`curl`, and not a TLS of its own.** The dependency rule stands, and a
+  TLS written by hand would be the one part of SplatCrab whose bugs are a
+  danger to its users.
 - **No promise of an answer.** The report page says "We may reply to this
   address", since nobody has agreed to answer within a day.
+
+Recorded during implementation:
+
+- **Files and types.** New: `src/publik.rs` (`Publik`, `GateUi`, `Ask`,
+  `Terminal`), `src/publik_report.rs` (`Report`, `Picture`, `send`, `ask`,
+  `answer`), `src/ui/publik-report.js`, `publik-app-token.txt`. `main.rs` has
+  `gate`, `bug_report` and `keep_streams`, and reads the options of `--ui` and
+  `--http-stdio` before the gate. `http.rs` has the routes, its checks shared
+  by `/api` and `/report` (`admit`, `refused_post`); `server.rs` answers a
+  report on its connection's thread. Every message is in `error.rs`, whose
+  scan covers the two modules. No type of the language changed, and no output
+  of an evaluation.
+- **A computer with a key that is not signed in yet** asks publik, with
+  nobody to ask as well: only publik knows whether the sign-in was finished
+  since. "Nothing is sent" holds for a computer without a key.
+- **The count is started, and not waited for.** publik's module sends it from
+  a thread, and a script of a few milliseconds ends before that; here `curl`
+  is started and given its input before the mode starts, and waited for on the thread.
+  On Windows that `curl` held the pipe of SplatCrab's output open until
+  publik answered, so a reader of the pipe waited; `keep_streams` ends that.
+- **The wait for the sign-in is not a question.** publik's terminal screen
+  waits for Enter and looks for the sign-in at once, and asks for one more
+  Enter when it comes. Here the wait only looks, and goes on by itself.
+- **The report's form is handed over in a file** only its owner can read,
+  removed after the call, since the key has `curl`'s standard input.
+- **A screenshot at the terminal goes as its file is**, since the crate
+  decodes no picture; the questions say so before it is sent. In the desktop
+  the browser draws it again.
+- **The page's errors go by kind and place** (`TypeError at app.js:120`), not
+  by their text, so nothing of the user's has to be looked for in one.
+- **The page's script is not in `app.js`**, whose requests go through a queue
+  that an entry holds while it runs, and which makes no SVG by a rule of
+  cycle U4's.
+- **The onboarding step** publik's page offers ("Found a bug? Have an
+  idea?") is left out: publik asks only for the button.
+- **Invariants preserved.** The output sink: neither module prints, and
+  nothing is added to an evaluation's output. Invariant 6: every failure is an
+  `MError`, no answer of publik's is trusted to have a form, `curl` has a time
+  limit on every call, and a report is bounded before it is built.
+- **In testing**, a start signed in took about a fifth of a second more than
+  before against a server on the same computer, the time of starting `curl`;
+  over a network it is that and a round trip. The golden runner therefore
+  runs up to four modules at once.
 
 ## Acceptance tests
 
@@ -132,4 +178,4 @@ say otherwise. None of them contacts publikhq.com.
 
 ## Status
 
-Planned
+Done (2027-01-01)

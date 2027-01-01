@@ -672,6 +672,27 @@ one `.m` case in script mode.
 | Tab completion in the page | U4 | checked by hand | Tab in the command window completes the name before the cursor through `completions`: one replaces it, several are replaced by what they share and listed under the prompt until the next key, none does nothing. Inside a quoted string, by the lexer's quote rule, it completes a file or folder name of the current folder through `cwd` and `files`, joined with the string's folder part, a folder with a trailing `/`. Escape lets the next Tab move the focus on; the editor's Tab is U3's |
 | The file browser is the current folder | U4 | checked by hand | It lists what `cwd` answers on load and after every entry; a click on a folder or on `..` (everywhere but the root) moves the current folder there with `cwd`, so `cd` moves the file browser and walking it moves `pwd` |
 
+## Sign in with publik, and Report a Bug
+
+Cycle 18. `tests/publik.rs` runs the built binary, debug and release; the
+cases in `tests/cases/18-publik/` are `.http` sessions of `POST /report`; the
+unit tests are named beside each row. Everything runs against the stand-in of
+`tests/common/`, and nothing contacts publikhq.com.
+
+| Feature | Since | Tests | Notes |
+|---|---|---|---|
+| Every mode asks for the sign-in first | 18 | `tests/publik.rs` `signed_out_with_no_terminal_every_mode_says_so_and_ends`, `a_key_that_is_not_signed_in_is_refused` | The REPL, a script, `--protocol`, `--http-stdio` and `--ui`, before a script is read, a request answered or a port bound. `--help`, `--version`, `report` and a refused option ask nobody |
+| Signing in at a terminal | 18 | `publik.rs` `a_first_start_signs_in_and_nothing_is_sent_before_enter`, `a_person_can_leave_and_nothing_was_sent`, `a_sign_in_that_never_comes_is_asked_for_again`, `the_terminal_asks_shows_the_address_and_ends_with_its_input`; by hand | Asked on stderr when stdin and stderr are both a terminal. Enter asks publik for a key and opens the sign-in page, its address printed; a look every 3 seconds for 10 minutes |
+| No terminal to ask at | 18 | the same two of `tests/publik.rs` | One sentence on stderr, exit 1, nothing on stdout; nothing is sent for a computer without a key |
+| publik out of reach, in trouble, or a key it does not know | 18 | `tests/publik.rs` `publik_out_of_reach_or_in_trouble_says_so`, `a_key_publik_does_not_know_is_dropped`, `a_computer_without_curl_is_told_to_install_it`; `publik.rs` `publik_in_trouble_offers_to_try_again_in_its_own_words`, `nowhere_to_keep_the_key_is_said` | Asked at every start, so an offline start is refused; a terminal is offered another try. A `401` drops the key |
+| No way past it in a release build | 18 | `tests/publik.rs` `a_release_build_refuses_whatever_the_environment_says`, `a_release_build_asks_publikhq_com_alone`, `a_release_build_does_not_know_the_tests_address` | `PUBLIK_ORIGIN`, which points the tests at their stand-in, is compiled out |
+| The app token | 18 | `tests/publik.rs` `the_build_has_its_publik_app_token` (the release check); `publik.rs` `a_build_without_a_token_signs_nobody_in_and_keeps_who_is` | `publik-app-token.txt`, compiled in, so `cargo install --git` has it. While it is empty the build succeeds, and a computer that is not signed in is told |
+| The count of its use | 18 | `tests/publik.rs` `signed_in_a_script_prints_its_own_output_and_is_counted_once`, `a_slow_count_does_not_hold_a_script_or_its_output`, `a_person_who_says_so_is_not_counted`; `publik.rs` `an_event_says_what_the_documents_say_and_no_more`, `nobody_is_counted_who_does_not_want_it` | `app_opened` once signed in, `active_session` every 30 minutes. Off with `DO_NOT_TRACK=1`, `PUBLIK_TELEMETRY=0` or `"usage": false` in publik's `consent.json`, and then no ID is made |
+| `PUBLIK_SELF_TEST=1` | 18 | `tests/publik.rs` `the_self_test_prints_its_line_and_ends` | `publik self-test: ok splatcrab <version>` and exit 0, or `failed: <why>` and exit 1; nothing runs |
+| `splatcrab report` | 18 | `tests/publik.rs` `a_report_is_asked_for_shown_and_sent`, `a_signed_in_report_says_that_the_key_goes`, `a_report_is_not_sent_without_a_yes`, `a_report_that_fails_can_be_sent_again` | Text of 10 to 4000 characters, up to 3 PNG, JPEG or WebP screenshots of 3.9 MB together, an optional address; sent only on a `y` |
+| `POST /report` | 18 | `report_sent`, `err_report_text_and_email`, `err_report_screenshots`, `err_report_malformed`, `err_report_not_authorised`; `tests/ui_server.rs` `a_bug_report_is_sent_as_the_page_shows_it`, `a_bug_report_does_not_wait_for_the_interpreter` | The checks of `/api`; a failure is a `200` with `"ok":false` and its sentence |
+| Report a Bug in the desktop | 18 | checked by hand in Chrome, light and dark, 1200 and 360 pixels wide, by keyboard; `http.rs` `the_report_page_keeps_to_the_pages_rules` | The round button at the right end of the bar over the panes. Screenshots chosen, pasted or dropped, drawn again smaller; what goes with the report shown; the text kept until it is sent |
+
 ## Tooling
 
 | Feature | Since | Notes |
@@ -684,4 +705,4 @@ one `.m` case in script mode.
 | Script runner, exit code 1 on error | 00 | stdout is flushed before the error |
 | The Windows console reads output as UTF-8 | 02 | `SetConsoleOutputCP(65001)`, a raw `extern "system"` declaration in `src/main.rs` rather than a crate, so `×` and non-ASCII text render. A pipe or a file is unaffected |
 | Golden-file test harness | 00 | `tests/golden.rs`, no dependencies |
-| Zero dependencies | 00 | And zero dev-dependencies |
+| Zero dependencies | 00 | And zero dev-dependencies. Since cycle 18 the binary starts the system's `curl` for HTTPS |

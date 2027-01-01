@@ -1,0 +1,15 @@
+% covers: a screenshot that is no picture, and a fourth one, are refused
+POST /report HTTP/1.1
+Host: 127.0.0.1:8123
+X-SplatCrab-Token: test-token
+Content-Type: application/json
+Content-Length: 112
+
+{"op":"send","text":"The plot is upside down.","also":"SplatCrab on Test","email":"","screenshots":["Zm9vYmFy"]}
+POST /report HTTP/1.1
+Host: 127.0.0.1:8123
+X-SplatCrab-Token: test-token
+Content-Type: application/json
+Content-Length: 129
+
+{"op":"send","text":"The plot is upside down.","also":"SplatCrab on Test","email":"","screenshots":["/9j/","/9j/","/9j/","/9j/"]}

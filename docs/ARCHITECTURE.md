@@ -35,6 +35,12 @@
              a channel to the one      └──► src/ui/  index.html, app.js, app.css,
              interpreter thread                      embedded with include_str!
  stdin ────► http::serve_stdio (--http-stdio): the same http::handle, no socket
+
+ main.rs ──► publik.rs ──► curl ──► publikhq.com     before every mode: is this
+                                                     computer signed in? then the
+                                                     count of its use
+ splatcrab report ───────► publik_report.rs ──► curl ──► publikhq.com
+ browser ──► POST /report ─┘
 ```
 
 `src/lib.rs` exposes the sixteen modules: the six of the language (`lexer`,
@@ -650,14 +656,16 @@ moving it, with `path`, to a folder judged as `files` judges one, through
 holding the port and the token. It parses the head (request line, headers
 with case-insensitive names, CRLF or bare LF), refuses what it must with
 `400`, `403`, `404`, `405`, `413`, `415`, `431` or `501`, serves the three
-embedded files, and hands the body of a `POST /api` that passed every check
+embedded files (four since cycle 18), and hands the body of a `POST /api` that passed every check
 to `protocol::respond`. Responses are built in one place, so the header
 order and a `Content-Length` equal to the body's length hold for all of
 them; the status texts are a table in `error.rs`. Since cycle U3 a `POST
 /api` whose `Sec-Fetch-Site` is present and not `same-origin` is `403`,
 judged after the token and before the content type. `read_request` frames one
 request off any `BufRead` under the head and body caps, shared by the socket
-and by `serve_stdio`, the `--http-stdio` loop the golden cases drive.
+and by `serve_stdio`, the `--http-stdio` loop the golden cases drive. Since
+cycle 18 `POST /report`, a bug report, passes the same checks as `/api`
+(`refused_post`) and is answered by `report`, which needs no interpreter.
 
 **`server.rs`** is the socket around it: `bind` to `127.0.0.1`, the session
 token, the browser launch, and `serve`. Since cycle U2 a thread of its own
@@ -670,10 +678,14 @@ thread, which runs `http::handle` one request at a time in the order they
 arrived whole and sends each answer back; the connection's thread writes
 it under its own deadline, lingers and closes. The `Interp` never leaves
 the thread that called `serve`, which it could not, since it holds `Rc`s.
+Since cycle 18 a bug report is answered on its connection's own thread, by
+`http::report`: it waits for publik, and it must be possible while an entry
+runs that never ends.
 It holds no policy: every check is in `http.rs`, where a unit test can
 reach it.
 
-**`src/ui/`** is the page: `index.html`, `app.js` and `app.css`, embedded
+**`src/ui/`** is the page: `index.html`, `app.js`, `app.css` and since cycle
+18 `publik-report.js`, embedded
 with `include_str!` so the binary is the whole program, with no framework
 and no external resource. Since cycle U2 it is a desktop of four panes, the
 file browser, the command window, the workspace and the command history,
@@ -698,9 +710,41 @@ completes the name before the cursor through `completions`, or inside a
 quoted string a file or folder name of the current folder through `cwd`
 and `files`, several listed under the prompt until the next key. The file
 browser is the current folder: it lists what `cwd` answers, and a click
-on a folder or on `..` moves the current folder there with `cwd`.
+on a folder or on `..` moves the current folder there with `cwd`. Since
+cycle 18 a bar over the panes holds the name and the round Report a Bug
+button, and `publik-report.js` runs the `<dialog>` it opens: its requests go
+to `/report` outside the queue, it draws each screenshot again as a JPEG of
+at most 1600 pixels, and it notes the page's last errors by kind and place,
+never by their text.
 
-**`main.rs`** is the CLI. Since cycle 13 it answers `--help` and
+**`publik.rs`** is the sign-in with publik (cycle 18), after publik's own
+reference module. `Publik` is publik as this process reaches it: its address,
+the app token, the folder publik's apps share and whether the use is counted.
+`ensure_signed_in` is the gate: it asks `GET /api/v1/wallet` with the key kept
+in `apps/splatcrab.json`, and returns once publik says the key is signed in.
+For anything else it goes through a `GateUi`, the person to ask, or, given
+none, is an error at once. `Terminal` is the one the binary uses, over the
+streams it is handed: the module prints nothing. Past the gate `app_opened`
+is sent, `curl` started before the mode starts, so a script that ends at once
+is counted, and waited for on a thread of its own, which sends
+`active_session` every 30 minutes. `curl` gets everything but the address in a
+configuration on its standard input, so the key is never an argument. The
+address is the constant `ORIGIN`; the code that reads `PUBLIK_ORIGIN` is under
+`cfg(debug_assertions)`, and nothing else in any build goes round the gate.
+
+**`publik_report.rs`** is the bug report (cycle 18): `send` makes the one
+call, `POST /api/report`, from a `Report` whose text, address and pictures it
+checks; `ask` asks for one at the terminal, over the streams `main.rs` hands
+it, and `answer` answers the desktop's `POST /report`, whose two requests are
+`details`, what goes with a report, and `send`.
+
+**`main.rs`** is the CLI. Since cycle 18 `gate` runs before every mode but
+`--help`, `--version` and `report`, and after the options are read, so one
+that is refused asks nobody. It hands `ensure_signed_in` a terminal only when
+standard input and standard error both are one, and everything it writes goes
+to standard error. On Windows `keep_streams` first takes the inherit mark off
+the process's own standard handles, so the `curl` that counts a start does not
+hold a pipe of SplatCrab's output open after it has ended. Since cycle 13 it answers `--help` and
 `--version` (the version is `env!("CARGO_PKG_VERSION")`, as the banner's
 is), sets `Interp::stdout_tty` and `Interp::stdin_tty` from
 `IsTerminal`, which `clc` and a bare `pause` read, exits with the code of

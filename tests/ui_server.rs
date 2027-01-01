@@ -32,15 +32,23 @@
 //! the root; and it checks the page's policy exactly, `blob:` images
 //! admitted.
 //!
+//! Since cycle 18 every server runs signed in with the stand-in for publik
+//! of `tests/common/`, and a bug report is sent over the socket to it: as
+//! the page sends one, and while an evaluation runs.
+//!
 //!   cargo test --test ui_server
+
+mod common;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
+
+use common::FakePublik;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 const TOKEN: &str = "itest";
@@ -54,6 +62,7 @@ struct Server {
     child: Child,
     port: u16,
     history: PathBuf,
+    publik: FakePublik,
 }
 
 impl Drop for Server {
@@ -84,7 +93,8 @@ fn start() -> Server {
 fn start_in(dir: Option<&Path>) -> Server {
     let history = scratch("history");
     let _ = std::fs::remove_file(&history);
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_splatcrab"));
+    let publik = FakePublik::signed_in();
+    let mut cmd = publik.splatcrab();
     cmd.args(["--ui", "--port", "0", "--no-browser", "--token", TOKEN])
         .env("SPLATCRAB_HISTORY", &history)
         .stdin(Stdio::null())
@@ -101,6 +111,7 @@ fn start_in(dir: Option<&Path>) -> Server {
         child,
         port: 0,
         history,
+        publik,
     };
 
     // Read on a thread, so a server that never prints fails the test after
@@ -618,8 +629,9 @@ impl Drop for Guard {
 /// Runs the binary with `args`, which must make it exit within the timeout,
 /// and returns its exit code and stderr. Every `--ui` caller passes
 /// `--no-browser` first, so a regression cannot open a browser either.
-fn refused(args: &[&str]) -> (Option<i32>, String) {
-    let child = Command::new(env!("CARGO_BIN_EXE_splatcrab"))
+fn refused(publik: &FakePublik, args: &[&str]) -> (Option<i32>, String) {
+    let child = publik
+        .splatcrab()
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -658,6 +670,8 @@ fn refused(args: &[&str]) -> (Option<i32>, String) {
 
 #[test]
 fn bad_options_are_clean_errors() {
+    // Before the sign-in: an option that is refused starts nothing.
+    let publik = FakePublik::signed_out();
     for (args, message) in [
         (
             &["--ui", "--no-browser", "--port", "http"][..],
@@ -703,10 +717,11 @@ fn bad_options_are_clean_errors() {
             "Error: --http-stdio needs the option '--token'.",
         ),
     ] {
-        let (code, stderr) = refused(args);
+        let (code, stderr) = refused(&publik, args);
         assert_eq!(code, Some(1), "{args:?}: {stderr}");
         assert!(stderr.contains(message), "{args:?}: {stderr}");
     }
+    assert!(publik.requests().is_empty());
 }
 
 #[test]
@@ -714,7 +729,10 @@ fn a_port_in_use_is_a_clean_error() {
     // Hold a loopback port, then ask the server for it.
     let held = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a loopback port");
     let port = held.local_addr().expect("its address").port().to_string();
-    let (code, stderr) = refused(&["--ui", "--no-browser", "--port", &port, "--token", TOKEN]);
+    let (code, stderr) = refused(
+        &FakePublik::signed_in(),
+        &["--ui", "--no-browser", "--port", &port, "--token", TOKEN],
+    );
     assert_eq!(code, Some(1), "{stderr}");
     let expected = format!("Error: Cannot listen on 127.0.0.1:{port}: ");
     assert!(stderr.starts_with(&expected), "{stderr}");
@@ -723,11 +741,102 @@ fn a_port_in_use_is_a_clean_error() {
 
 #[test]
 fn http_stdio_exits_zero_at_end_of_input() {
-    let out = Command::new(env!("CARGO_BIN_EXE_splatcrab"))
+    let publik = FakePublik::signed_in();
+    let out = publik
+        .splatcrab()
         .args(["--http-stdio", "--port", "8123", "--token", "t"])
         .stdin(Stdio::null())
         .output()
         .expect("failed to run splatcrab");
     assert_eq!(out.status.code(), Some(0));
     assert!(out.stdout.is_empty() && out.stderr.is_empty());
+}
+
+/// A `POST /report` as the page sends one.
+fn report(port: u16, body: &str) -> String {
+    exchange(
+        port,
+        &format!(
+            "POST /report HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-SplatCrab-Token: {TOKEN}\r\n\
+             Content-Type: application/json\r\nSec-Fetch-Site: same-origin\r\n\
+             Content-Length: {}\r\n\r\n{body}",
+            body.len()
+        ),
+    )
+}
+
+/// Cycle 18: what goes with a report, a report with a screenshot, and one
+/// publik refuses, over the socket.
+#[test]
+fn a_bug_report_is_sent_as_the_page_shows_it() {
+    let server = start();
+    let reply = report(server.port, r#"{"op":"details"}"#);
+    let about = concat!(
+        r#"{"ok":true,"about":"SplatCrab "#,
+        env!("CARGO_PKG_VERSION"),
+        " on "
+    );
+    assert!(body(&reply).starts_with(about), "{reply}");
+    assert!(body(&reply).ends_with(r#","key":true}"#), "{reply}");
+    assert!(server.publik.sent("/api/report").is_empty());
+
+    // The screenshot is the first bytes of a JPEG in base64.
+    let send = r#"{"op":"send","text":"The plot is upside down.\nSee it.","also":"SplatCrab 9 on Test","email":"a@example.org","screenshots":["/9j/4AA="]}"#;
+    let reply = report(server.port, send);
+    assert!(reply.starts_with("HTTP/1.1 200 OK\r\n"), "{reply}");
+    assert_eq!(body(&reply), r#"{"ok":true}"#);
+    let sent = server.publik.sent("POST /api/report");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].key, format!("Bearer {}", common::KEY));
+    let form = sent[0].text();
+    for part in [
+        "name=\"appSlug\"\r\n\r\nsplatcrab\r\n",
+        "name=\"surface\"\r\n\r\nin_app\r\n",
+        "name=\"description\"\r\n\r\nThe plot is upside down.\nSee it.\n\nSplatCrab 9 on Test\r\n",
+        "name=\"email\"\r\n\r\na@example.org\r\n",
+        "name=\"screenshots\"; filename=\"screenshot-1.jpeg\"\r\nContent-Type: image/jpeg\r\n\r\n",
+    ] {
+        assert!(form.contains(part), "{part:?} in {form:?}");
+    }
+    let picture = b"\r\n\r\n\xff\xd8\xff\xe0\x00\r\n--";
+    assert!(
+        sent[0].body.windows(picture.len()).any(|w| w == picture),
+        "{form:?}"
+    );
+
+    server.publik.answers.lock().unwrap().report = (
+        429,
+        r#"{"ok":false,"error":"Too many reports. Try again in an hour."}"#.to_string(),
+    );
+    assert_eq!(
+        body(&report(server.port, send)),
+        r#"{"ok":false,"error":"Too many reports. Try again in an hour."}"#
+    );
+}
+
+/// Cycle 18: a report is answered while an entry runs, since an entry that
+/// never ends is a thing to report.
+#[test]
+fn a_bug_report_does_not_wait_for_the_interpreter() {
+    let server = start();
+    let port = server.port;
+    let began = Instant::now();
+    let running = std::thread::spawn(move || {
+        let headers = format!("Host: 127.0.0.1:{port}\r\nX-SplatCrab-Token: {TOKEN}\r\n");
+        let entry = r#"{"id":1,"op":"eval","code":"pause(4)"}"#;
+        api(port, &headers, entry);
+        began.elapsed()
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    let reply = report(
+        port,
+        r#"{"op":"send","text":"This entry never ends.","also":"","email":"","screenshots":[]}"#,
+    );
+    let took = began.elapsed();
+    assert_eq!(body(&reply), r#"{"ok":true}"#);
+    let entry = running.join().unwrap();
+    assert!(
+        took < entry,
+        "the report took {took:?}, the entry {entry:?}"
+    );
 }

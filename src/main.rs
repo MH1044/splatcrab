@@ -18,13 +18,20 @@
 //!                          answers them on port N with token T, one after
 //!                          another, each response followed by a newline
 //!                          (docs/modules/U1-ui-server.md)
+//!   splatcrab report       ask for a bug report at the terminal and send
+//!                          it (docs/modules/18-publik.md)
+//!
+//! Since cycle 18 every mode but `--help`, `--version` and `report` asks
+//! publik first whether this computer is signed in, and does nothing until
+//! it is ([`gate`]).
 
 mod term;
 
 use std::io::{self, BufRead, IsTerminal, Write};
 
 use splatcrab::error::{self, MError};
-use splatcrab::{env, http, interp, protocol, server, syntax};
+use splatcrab::publik::{self, Publik};
+use splatcrab::{env, http, interp, protocol, publik_report, server, syntax};
 
 /// The version, from `Cargo.toml`.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -40,10 +47,16 @@ Usage:
                             serve the command window on 127.0.0.1 and open it
   splatcrab --http-stdio --port N --token T
                             answer HTTP requests read from stdin, as --ui would
+  splatcrab report          report a bug to the people who build SplatCrab
   splatcrab --help          print this text
   splatcrab --version       print the version
 
 In the REPL, 'exit' or 'quit' ends the session, and exit(n) exits with code n.
+
+SplatCrab opens once you are signed in with publik (publikhq.com): run
+splatcrab once in a terminal to sign in. It asks publik each time it starts,
+so it needs an internet connection, and publik counts that it was opened, never
+what you do in it. DO_NOT_TRACK=1 in the environment turns the counting off.
 ";
 
 /// The interpreter recurses through the precedence chain once per nesting
@@ -68,6 +81,28 @@ unsafe extern "system" {
     /// Sets the code page the console decodes output bytes with. It is a
     /// raw declaration rather than a crate, because the project has none.
     fn SetConsoleOutputCP(code_page: u32) -> i32;
+    fn GetStdHandle(which: u32) -> *mut std::ffi::c_void;
+    fn SetHandleInformation(handle: *mut std::ffi::c_void, mask: u32, flags: u32) -> i32;
+}
+
+/// Keeps this process's standard streams out of the programs it starts
+/// (cycle 18). Windows hands every child a copy of each handle marked
+/// inheritable, whatever its own streams are, so the `curl` that counts a
+/// start would hold a pipe of SplatCrab's output open after a script has
+/// ended, and whoever reads the pipe would wait for publik. A child that
+/// is meant to share a stream still does: the standard library makes it a
+/// copy of its own. Nothing of this is needed elsewhere.
+fn keep_streams() {
+    #[cfg(windows)]
+    for which in [-10i32, -11, -12] {
+        const HANDLE_FLAG_INHERIT: u32 = 1;
+        // SAFETY: plain Win32 calls; the handle is the process's own, and a
+        // missing or refused one makes the second call fail, which is
+        // harmless.
+        unsafe {
+            SetHandleInformation(GetStdHandle(which as u32), HANDLE_FLAG_INHERIT, 0);
+        }
+    }
 }
 
 /// Makes a Windows console read what this program writes as UTF-8, so the
@@ -87,6 +122,7 @@ fn console_utf8() {
 /// Runs the CLI and returns the process exit code.
 fn run() -> i32 {
     console_utf8();
+    keep_streams();
     let args: Vec<String> = std::env::args().collect();
 
     match args.get(1).map(String::as_str) {
@@ -98,8 +134,23 @@ fn run() -> i32 {
             println!("SplatCrab {}", VERSION);
             return 0;
         }
+        // Before the sign-in too: a person who cannot sign in can say so.
+        Some("report") if args.len() == 2 => return bug_report(),
         _ => {}
     }
+    // A refused option is refused before the sign-in: it starts nothing.
+    let mode = args.get(1).filter(|a| *a == "--ui" || *a == "--http-stdio");
+    let options = match mode.map(|mode| ui_options(mode, &args[2..])).transpose() {
+        Ok(options) => options,
+        Err(e) => {
+            eprintln!("Error: {}", e);
+            return 1;
+        }
+    };
+    if let Some(code) = gate() {
+        return code;
+    }
+
     if args.get(1).is_some_and(|a| a == "--protocol") {
         // Exits 0 at end of input whatever the requests did, and writes
         // nothing to stderr: every failure a request can meet is an answer
@@ -111,14 +162,11 @@ fn run() -> i32 {
             Err(_) => 1,
         };
     }
-    if let Some(mode) = args.get(1).filter(|a| *a == "--ui" || *a == "--http-stdio") {
-        return match ui_options(mode, &args[2..]) {
-            Ok(opts) if mode == "--ui" => ui(opts),
-            Ok(opts) => http_stdio(opts),
-            Err(e) => {
-                eprintln!("Error: {}", e);
-                1
-            }
+    if let Some(opts) = options {
+        return if mode.is_some_and(|mode| mode == "--ui") {
+            ui(opts)
+        } else {
+            http_stdio(opts)
         };
     }
 
@@ -234,6 +282,51 @@ fn run() -> i32 {
     }
     let _ = it.out.flush();
     code
+}
+
+/// The sign-in with publik (cycle 18): `None` once this computer is signed
+/// in, else the code to exit with. Every mode calls it before it reads a
+/// script, answers a request or binds a port.
+///
+/// The person is asked only when they are at a terminal on standard input
+/// and standard error, where all of it is written, so nothing of it mixes
+/// into a script's output; otherwise one sentence says what to do.
+fn gate() -> Option<i32> {
+    let publik = Publik::from_env();
+    // publik's check of a built app: one line, and the process ends.
+    if std::env::var_os("PUBLIK_SELF_TEST").is_some() {
+        let (line, code) = publik.self_test();
+        println!("{}", line);
+        return Some(code);
+    }
+    let result = if io::stdin().is_terminal() && io::stderr().is_terminal() {
+        publik.ensure_signed_in(Some(&mut publik::Terminal {
+            input: io::stdin().lock(),
+            output: io::stderr(),
+            browser: publik::open_page,
+        }))
+    } else {
+        publik.ensure_signed_in(None)
+    };
+    match result {
+        Ok(()) => None,
+        Err(e) => {
+            eprintln!("Error: {}", e);
+            Some(1)
+        }
+    }
+}
+
+/// `splatcrab report`: 0 once the report is sent or decided against, 1
+/// when the input ends first.
+fn bug_report() -> i32 {
+    match publik_report::ask(&Publik::from_env(), io::stdin().lock(), io::stdout()) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("\nError: {}", e);
+            1
+        }
+    }
 }
 
 /// Hands every figure the last entry changed to the operating system's

@@ -4,7 +4,9 @@
 
 A MATLAB-compatible numerical language, written in Rust with zero dependencies.
 It runs `.m` scripts, gives you a REPL, and aims to print exactly what MATLAB
-prints.
+prints. It opens once you are signed in with
+[publik](https://publikhq.com), which lists it, and it asks publik each time
+it starts: see [Sign in with publik](#sign-in-with-publik).
 
 ```
 >> A = [1 2; 3 4];
@@ -38,8 +40,10 @@ to SVG and PNG, and 261 builtins. See
 ## Install
 
 You need a Rust toolchain, version 1.85 or newer. If you do not have one,
-install it from <https://rustup.rs>. Nothing else is required: the crate has
-no dependencies, so a clean build takes a few seconds.
+install it from <https://rustup.rs>. The crate has no dependencies, so a
+clean build takes a few seconds. To run, SplatCrab needs a publik account, an
+internet connection when it starts, and the program `curl`, which Windows 10
+and newer, macOS and most Linux systems have already.
 
 Install it straight from GitHub:
 
@@ -61,6 +65,48 @@ Either puts `splatcrab` in Cargo's bin folder, `~/.cargo/bin`
 line editing, history and Tab completion; `splatcrab script.m` runs a script,
 `splatcrab --help` lists the options and `splatcrab --version` prints the
 version. There are no prebuilt binaries yet.
+
+## Sign in with publik
+
+SplatCrab is listed on [publik](https://publikhq.com), a directory of
+open-source apps, and like every app there it opens once you are signed in.
+The first time, run `splatcrab` in a terminal and press Enter: the sign-in
+page opens in your browser, and SplatCrab starts when you have signed in.
+There is no way to run it without a publik account.
+
+- **Every start asks publik** whether this computer is signed in, so
+  SplatCrab needs an internet connection each time it starts. Offline, or
+  while publik is down, it says so and does not start. Once started, it
+  needs no connection again
+- **With no terminal to ask at**, in a pipe, a scheduled job or an editor,
+  a computer that is not signed in gets one sentence on stderr and the exit
+  code 1. Sign in once in a terminal and the same command works
+- `splatcrab --help`, `splatcrab --version` and `splatcrab report` need no
+  sign-in
+
+What goes to publik, and when:
+
+| When | What |
+|---|---|
+| You press Enter to sign in | `splatcrab`, its version, your system (`windows`, `macos` or `linux`), the processor type and a random ID; publik answers with a key for this computer |
+| Every start | that key |
+| Every start, and every 30 minutes while SplatCrab runs | a count that it was opened or is in use: `splatcrab`, its version, the system, the processor type, a random ID that publik's apps on your account share, and the key, so that you are counted once |
+| You send a bug report | what the report shows before you send it: your text, your screenshots, your email address if you gave one, the version of SplatCrab and of your system, and the key if there is one |
+
+Your code, your variables, your files and your history are never sent. The
+counting is turned off by `DO_NOT_TRACK=1` or `PUBLIK_TELEMETRY=0` in the
+environment; the sign-in check at each start stays.
+
+The key is in `%LOCALAPPDATA%\publik\apps\splatcrab.json` on Windows,
+`~/Library/Application Support/publik/apps/splatcrab.json` on macOS and
+`~/.config/publik/apps/splatcrab.json` on Linux (or under `XDG_CONFIG_HOME`);
+deleting the file signs this computer out. The ID it is counted with is in
+`telemetry.json`, in the `publik` folder.
+
+**Report a bug.** `splatcrab report` asks what went wrong, for screenshots
+and for an email address, both optional, shows everything else that goes
+with the report, and sends it to the people who build SplatCrab once you say
+yes. In the desktop the same page opens from the bug at the top right.
 
 ## Use
 
@@ -115,7 +161,9 @@ in), `history` and `history_add` (the command history the terminal keeps),
 read, saved or run), `figures` and `figure` (the open figures, and one of
 them as SVG text) and `cwd` (the current folder, read or moved); a failed
 evaluation or a malformed line is an answer, and the process exits 0 at
-end of input. In every client mode `cd` cannot leave the folder the
+end of input. Like every mode, it needs this computer to be signed in with
+publik, and exits 1 with a sentence on stderr, answering nothing, when it is
+not. In every client mode `cd` cannot leave the folder the
 session started in. `docs/modules/U0-ui-foundations.md`,
 `docs/modules/U2-ui-desktop.md`, `docs/modules/U3-ui-editor.md` and
 `docs/modules/U4-ui-figures.md` are the full description.
@@ -151,8 +199,8 @@ SplatCrab UI: http://127.0.0.1:53817/#3f9c0a5e71d24b88a06e4c19d2f7b350
 
 Options: `--port N` serves on port N instead of one the system picks,
 `--no-browser` only prints the address, and `--token T` fixes the session
-token, for tests. The server listens on `127.0.0.1` alone, never on the
-network, and it runs code only for a request that carries the address's
+token, for tests. The server listens on `127.0.0.1` alone, so no other
+machine can reach it, and it runs code only for a request that carries the address's
 token (the part after `#`, which a browser never sends anywhere by itself)
 and names this server in `Host` and `Origin`, so another web page you visit
 cannot use it. Stop it with Ctrl+C. `docs/modules/U1-ui-server.md` is the
@@ -470,6 +518,12 @@ z
   moved by `cd` and moving it, and `cd` in every client mode confined to
   the folder the session started in
 
+- the sign-in with publik (cycle 18), which every mode asks for before it
+  starts, the count of its use, which `DO_NOT_TRACK=1` turns off, and Report
+  a Bug, as `splatcrab report` and at the top right of the desktop, over the
+  system's `curl`: the only parts that use the network (cases in
+  `18-publik/`, and `tests/publik.rs`)
+
 `docs/FEATURES.md` is the full inventory, with the test that proves each entry.
 Known differences from MATLAB are listed in `docs/ARCHITECTURE.md`.
 
@@ -495,6 +549,9 @@ time.
                                          plot/        figures, SVG, PNG
 
                             error.rs: MError, and every message text
+
+ publik.rs: the sign-in every mode asks for first, and the count of its use
+ publik_report.rs: the bug report; both reach publik through curl
 ```
 
 Two MATLAB quirks live in the lexer because they need character-level context:
@@ -510,9 +567,9 @@ change has to preserve.
 
 ## Contributing
 
-Bug reports are welcome. The most useful report is the smallest `.m` script
-that shows the problem, together with what MATLAB (or GNU Octave) prints for
-it.
+Bug reports are welcome, as an issue here or with `splatcrab report`. The
+most useful report is the smallest `.m` script that shows the problem,
+together with what MATLAB (or GNU Octave) prints for it.
 
 To work on the code:
 
@@ -523,8 +580,12 @@ cargo test
 ```
 
 All three must be green before a commit, and CI runs them on Ubuntu and
-Windows. Tests are golden files under `tests/cases/`: a `.m` script beside the
-exact output it must produce, or a `.repl` session beside the transcript the
+Windows. The tests need `curl` and no publik account: they run a debug build
+against a server of their own in publik's place, which a release build cannot
+be pointed at. `cargo run` is a build like any other and asks the real one.
+
+Tests are golden files under `tests/cases/`: a `.m` script beside the exact
+output it must produce, or a `.repl` session beside the transcript the
 prompt must produce, or a `.proto` or `.http` session beside the responses
 the protocol or the UI server must give. `docs/TESTING.md` explains the format. Two rules worth
 knowing up front: every feature starts as a spec in `docs/modules/`, and the

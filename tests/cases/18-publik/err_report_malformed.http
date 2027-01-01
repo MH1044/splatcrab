@@ -1,0 +1,15 @@
+% covers: a POST /report that is not one of the page's requests is an answer
+POST /report HTTP/1.1
+Host: 127.0.0.1:8123
+X-SplatCrab-Token: test-token
+Content-Type: application/json
+Content-Length: 30
+
+{"op":"eval","code":"disp(1)"}
+POST /report HTTP/1.1
+Host: 127.0.0.1:8123
+X-SplatCrab-Token: test-token
+Content-Type: application/json
+Content-Length: 8
+
+not json

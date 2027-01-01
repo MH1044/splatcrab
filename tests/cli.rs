@@ -1,17 +1,27 @@
 //! The command-line flags no golden case can reach, since every case runs
 //! the binary with fixed flags (cycle 13): `--version` and `--help`, each
-//! exiting 0 with nothing on stderr.
+//! exiting 0 with nothing on stderr. Since cycle 18 on a computer that is
+//! not signed in with publik, which neither asks; the piped REPL runs
+//! signed in with the stand-in of `tests/common/`.
 //!
 //!   cargo test --test cli
 
-use std::process::{Command, Output, Stdio};
+mod common;
+
+use std::process::{Output, Stdio};
+
+use common::FakePublik;
 
 fn splatcrab(flag: &str) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_splatcrab"))
+    let publik = FakePublik::signed_out();
+    let out = publik
+        .splatcrab()
         .arg(flag)
         .stdin(Stdio::null())
         .output()
-        .expect("the binary runs")
+        .expect("the binary runs");
+    assert!(publik.requests().is_empty(), "{flag} asked publik");
+    out
 }
 
 fn stdout(out: &Output) -> String {
@@ -39,6 +49,8 @@ fn help_names_the_modes_and_the_script_argument() {
         "--protocol",
         "--ui",
         "--http-stdio",
+        "splatcrab report",
+        "DO_NOT_TRACK=1",
         "<script.m>",
         "--version",
     ] {
@@ -52,7 +64,9 @@ fn help_names_the_modes_and_the_script_argument() {
 #[test]
 fn the_piped_repl_shows_the_version_and_exits_with_the_code_asked() {
     use std::io::Write;
-    let mut child = Command::new(env!("CARGO_BIN_EXE_splatcrab"))
+    let publik = FakePublik::signed_in();
+    let mut child = publik
+        .splatcrab()
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

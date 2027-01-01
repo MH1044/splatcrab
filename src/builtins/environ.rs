@@ -461,6 +461,17 @@ pub(crate) fn date_text(d: f64) -> String {
     )
 }
 
+/// The date and time now in UTC, as `2026-10-01T08:30:00Z`.
+pub(crate) fn utc_stamp() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    let (days, secs) = (secs / 86_400, secs % 86_400);
+    let (y, m, d) = civil_from_days(days);
+    let (hour, minute, second) = (secs / 3600, secs / 60 % 60, secs % 60);
+    format!("{y:04}-{m:02}-{d:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
 /// The local date and time now, as a date vector.
 fn local_now() -> [f64; 6] {
     local::now().unwrap_or_else(|| {

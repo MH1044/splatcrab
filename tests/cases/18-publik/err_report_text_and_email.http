@@ -1,0 +1,22 @@
+% covers: a report whose text is too short or whose address is none is refused, and the next is sent
+POST /report HTTP/1.1
+Host: 127.0.0.1:8123
+X-SplatCrab-Token: test-token
+Content-Type: application/json
+Content-Length: 87
+
+{"op":"send","text":"too short","also":"SplatCrab on Test","email":"","screenshots":[]}
+POST /report HTTP/1.1
+Host: 127.0.0.1:8123
+X-SplatCrab-Token: test-token
+Content-Type: application/json
+Content-Length: 116
+
+{"op":"send","text":"The plot is upside down.","also":"SplatCrab on Test","email":"not an address","screenshots":[]}
+POST /report HTTP/1.1
+Host: 127.0.0.1:8123
+X-SplatCrab-Token: test-token
+Content-Type: application/json
+Content-Length: 102
+
+{"op":"send","text":"The plot is upside down.","also":"SplatCrab on Test","email":"","screenshots":[]}

@@ -12,7 +12,9 @@
 //! thread, never the interpreter, and one request's linger never delays
 //! the next. The interpreter never leaves its thread, which it could not:
 //! it holds `Rc`s. Nothing a client does ends the loop; a connection that
-//! fails is dropped.
+//! fails is dropped. Since cycle 18 a bug report, which needs no
+//! interpreter and waits for publik, is answered on its connection's own
+//! thread ([`http::report`]).
 //!
 //! The security model is in `docs/modules/U1-ui-server.md` and
 //! `docs/ARCHITECTURE.md`: loopback only, the session token in a custom
@@ -179,7 +181,7 @@ pub fn serve(listener: &TcpListener, it: &mut Interp, cfg: &Config) -> ! {
         let (jobs, requests) = mpsc::channel::<Job>();
         let accepting = std::thread::Builder::new()
             .name("accept".to_string())
-            .spawn_scoped(scope, move || accept(listener, &jobs));
+            .spawn_scoped(scope, move || accept(listener, &jobs, cfg));
         if accepting.is_ok() {
             if let Some(code) = guarded(|| answer(&requests, it, cfg)) {
                 std::process::exit(code);
@@ -221,7 +223,7 @@ fn answer_with(requests: &Receiver<Job>, mut handle: impl FnMut(&[u8]) -> Vec<u8
 
 /// Accepts for ever, each connection read on a thread of its own while a
 /// slot is free and closed at once, unanswered, while none is.
-fn accept(listener: &TcpListener, jobs: &Sender<Job>) {
+fn accept(listener: &TcpListener, jobs: &Sender<Job>, cfg: &Config) {
     let slots = Slots::new(MAX_CONNECTIONS);
     loop {
         match listener.accept() {
@@ -230,12 +232,12 @@ fn accept(listener: &TcpListener, jobs: &Sender<Job>) {
                     drop(stream);
                     continue;
                 };
-                let jobs = jobs.clone();
+                let (jobs, cfg) = (jobs.clone(), cfg.clone());
                 // A thread that cannot be started drops its connection and
                 // its slot with the closure.
                 let _ = std::thread::Builder::new()
                     .name("connection".to_string())
-                    .spawn(move || connection(stream, &jobs, slot));
+                    .spawn(move || connection(stream, &jobs, &cfg, slot));
             }
             // Accepting can fail for want of a descriptor; pause rather than
             // spin while that lasts.
@@ -245,12 +247,17 @@ fn accept(listener: &TcpListener, jobs: &Sender<Job>) {
 }
 
 /// One connection, on its own thread: read the request, have the
-/// interpreter thread answer it, write the answer and close. The slot is
+/// interpreter thread answer it, or answer it here when it is a bug report,
+/// write the answer and close. The slot is
 /// held until the connection is closed.
-fn connection(stream: TcpStream, jobs: &Sender<Job>, _slot: Slot) {
+fn connection(stream: TcpStream, jobs: &Sender<Job>, cfg: &Config, _slot: Slot) {
     let Ok(Some(request)) = read_one(&stream) else {
         return;
     };
+    if let Some(bytes) = http::report(&request, cfg) {
+        let _ = write_one(&stream, &bytes);
+        return;
+    }
     let (reply, answer) = mpsc::channel();
     if jobs.send(Job { request, reply }).is_err() {
         return;

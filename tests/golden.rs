@@ -41,6 +41,10 @@
 //! keeps it in git), the history path is made an empty folder instead, a
 //! history file that cannot be written, and removed with it after the run.
 //!
+//! Every case runs signed in with publik (cycle 18): the binary is pointed
+//! at the stand-in of `tests/common/`, and goes through its gate as a
+//! signed-in computer does. The runner needs a debug build for it.
+//!
 //!   cargo test --test golden
 //!   GOLDEN_FILTER=00-baseline cargo test --test golden    # path substring
 //!   UPDATE_GOLDEN=1 cargo test --test golden              # rewrite .out
@@ -49,15 +53,21 @@
 //! Never regenerate one to turn a red test green without knowing why the
 //! output changed; read `git diff tests/cases` line by line afterwards.
 
+mod common;
+
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use common::FakePublik;
+
 const TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_DIFF_LINES: usize = 200;
+/// How many modules' cases run at once, at most.
+const WORKERS: usize = 4;
 
 fn cases_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -217,7 +227,7 @@ impl Drop for History {
 
 /// Spawns the binary. stdout and stderr are drained on threads so a large
 /// output cannot fill the pipe and deadlock while we poll for exit.
-fn run_case(path: &Path) -> Outcome {
+fn run_case(path: &Path, publik: &FakePublik) -> Outcome {
     let dir = path.parent().expect("case has a parent directory");
     let history = History::for_case(path);
     let stdin_data = if is_repl_case(path) || is_proto_case(path) || is_http_case(path) {
@@ -226,7 +236,7 @@ fn run_case(path: &Path) -> Outcome {
         fs::read(path.with_extension("stdin")).ok()
     };
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_splatcrab"));
+    let mut cmd = publik.splatcrab();
     // A REPL case takes no script argument: that argument is what makes the
     // binary run a file instead of reading the prompt. A protocol case takes
     // the flag that selects the protocol instead of the file, and an HTTP
@@ -353,11 +363,11 @@ fn expected_code(exit_path: &Path, has_err: bool) -> Result<i32, String> {
     }
 }
 
-fn check_case(m: &Path, update: bool) -> Result<(), String> {
+fn check_case(m: &Path, update: bool, publik: &FakePublik) -> Result<(), String> {
     let out_path = m.with_extension("out");
     let err_path = m.with_extension("err");
     let exit_path = m.with_extension("exit");
-    let r = run_case(m);
+    let r = run_case(m, publik);
     if r.timed_out {
         return Err(format!("timed out after {TIMEOUT:?} (infinite loop?)"));
     }
@@ -432,26 +442,45 @@ fn golden_cases() {
     let filter = std::env::var("GOLDEN_FILTER").ok();
     let update = std::env::var("UPDATE_GOLDEN").is_ok_and(|v| v == "1");
 
-    let mut ran = 0;
-    let mut failures = Vec::new();
-    for m in &cases {
-        let rel = m
-            .strip_prefix(&root)
-            .unwrap_or(m)
-            .to_string_lossy()
-            .replace('\\', "/");
-        if filter.as_deref().is_some_and(|f| !rel.contains(f)) {
-            continue;
-        }
-        ran += 1;
-        match check_case(m, update) {
-            Ok(()) => println!("ok   {rel}"),
-            Err(msg) => {
-                println!("FAIL {rel}");
-                failures.push(format!("--- {rel} ---\n{msg}"));
+    // Cases of one module share its folder and run in order; modules share
+    // nothing, so up to WORKERS of them run at once.
+    let rel = |m: &Path| {
+        let rel = m.strip_prefix(&root).unwrap_or(m);
+        rel.to_string_lossy().replace('\\', "/")
+    };
+    cases.retain(|m| filter.as_deref().is_none_or(|f| rel(m).contains(f)));
+    let module = |m: &Path| rel(m).split('/').next().unwrap_or_default().to_string();
+    let modules: Vec<&[PathBuf]> = cases.chunk_by(|a, b| module(a) == module(b)).collect();
+    let publik = FakePublik::signed_in();
+    let next = AtomicUsize::new(0);
+    let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(WORKERS));
+    let mut failures: Vec<(String, String)> = std::thread::scope(|scope| {
+        let work = || {
+            let mut failed = Vec::new();
+            while let Some(module) = modules.get(next.fetch_add(1, Ordering::Relaxed)) {
+                for m in *module {
+                    let rel = rel(m);
+                    match check_case(m, update, &publik) {
+                        Ok(()) => println!("ok   {rel}"),
+                        Err(msg) => {
+                            println!("FAIL {rel}");
+                            failed.push((rel, msg));
+                        }
+                    }
+                }
             }
-        }
-    }
+            failed
+        };
+        let running: Vec<_> = (0..workers).map(|_| scope.spawn(work)).collect();
+        let done = running.into_iter().map(|r| r.join().expect("a worker"));
+        done.flatten().collect()
+    });
+    failures.sort();
+    let failures: Vec<String> = failures
+        .into_iter()
+        .map(|(rel, msg)| format!("--- {rel} ---\n{msg}"))
+        .collect();
+    let ran = cases.len();
 
     assert!(ran > 0, "no golden cases found under {}", root.display());
     if update {
