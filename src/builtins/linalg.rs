@@ -3033,9 +3033,9 @@ mod tests {
         let a = nd24();
         let x = Value::Mat(a.clone());
         let s = call(circshift, &[x.clone(), num(1.0), num(3.0)]).unwrap();
-        for p in 0..24 {
+        for (p, &moved) in a.data.iter().enumerate() {
             let (ij, k) = (p % 6, p / 6);
-            assert_eq!(s.data[ij + 6 * ((k + 1) % 4)], a.data[p]);
+            assert_eq!(s.data[ij + 6 * ((k + 1) % 4)], moved);
         }
         assert_eq!(
             call(circshift, &[x.clone(), row(&[0.0, 0.0, 4.0])]).unwrap(),

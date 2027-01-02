@@ -138,14 +138,23 @@ impl Slots {
         }
     }
 
-    /// A slot, or `None` when every one is taken.
+    /// A slot, or `None` when every one is taken. The loop is written out:
+    /// the library's `fetch_update` has a new name, which the oldest Rust
+    /// this builds with does not know.
     fn take(&self) -> Option<Slot> {
-        self.open
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                (n < self.max).then_some(n + 1)
-            })
-            .ok()
-            .map(|_| Slot(self.open.clone()))
+        let mut open = self.open.load(Ordering::Acquire);
+        while open < self.max {
+            match self.open.compare_exchange_weak(
+                open,
+                open + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return Some(Slot(self.open.clone())),
+                Err(now) => open = now,
+            }
+        }
+        None
     }
 }
 

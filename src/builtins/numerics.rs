@@ -218,11 +218,11 @@ fn polyfit(it: &mut Interp, a: &[Value], _: usize) -> R<Vec<Value>> {
     let (_, cols) = check_shape(m as f64, n as f64 + 1.0)?;
     let mut v = factor::zeros(m, cols)?;
     // The last column is x^0, and each column to its left one power higher.
-    for i in 0..m {
+    for (i, &xi) in x.data.iter().enumerate() {
         let mut p = 1.0;
         for j in (0..cols).rev() {
             v.set(i, j, p);
-            p *= x.data[i];
+            p *= xi;
         }
     }
     let (p, rank) = factor::lstsq(&v, &Matrix::col(y.data.clone()))?;
@@ -1177,17 +1177,17 @@ fn meshgrid(_: &mut Interp, a: &[Value], nargout: usize) -> R<Vec<Value>> {
     };
     let (r, c) = check_shape(y.numel() as f64, x.numel() as f64)?;
     let mut gx = Matrix::filled(r, c, 0.0);
-    for j in 0..c {
+    for (j, &xj) in x.data.iter().enumerate() {
         for i in 0..r {
-            gx.set(i, j, x.data[j]);
+            gx.set(i, j, xj);
         }
     }
     let mut out = vec![Value::Mat(gx)];
     if nargout >= 2 {
         let mut gy = Matrix::filled(r, c, 0.0);
         for j in 0..c {
-            for i in 0..r {
-                gy.set(i, j, y.data[i]);
+            for (i, &yi) in y.data.iter().enumerate() {
+                gy.set(i, j, yi);
             }
         }
         out.push(Value::Mat(gy));
