@@ -111,7 +111,7 @@ being cut back to the entries kept. Piped input is read as plain lines.
 version, signed in or not.
 
 ```
-SplatCrab 0.1.0  (type 'exit' to quit)
+SplatCrab 0.1.1  (type 'exit' to quit)
 
 >> v = 1:5;
 >> for k = v

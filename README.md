@@ -25,7 +25,7 @@ x =
     4.5000
 ```
 
-SplatCrab is early software (version 0.1.0). The core language works:
+SplatCrab is early software (version 0.1.1). The core language works:
 matrices and N-D arrays, the double, logical and char classes, indexing,
 control flow with `switch` and `try`/`catch`, command syntax, user functions
 in scripts and in function files on a path, function handles and anonymous
@@ -39,11 +39,26 @@ to SVG and PNG, and 261 builtins. See
 
 ## Install
 
-You need a Rust toolchain, version 1.85 or newer. If you do not have one,
-install it from <https://rustup.rs>. The crate has no dependencies, so a
-clean build takes a few seconds. To run, SplatCrab needs a publik account, an
-internet connection when it starts, and the program `curl`, which Windows 10
-and newer, macOS and most Linux systems have already.
+To run, SplatCrab needs a publik account, an internet connection when it
+starts, and the program `curl`, which Windows 10 and newer, macOS and most
+Linux systems have already.
+
+For Windows and Linux on a 64-bit Intel or AMD processor, download it from the
+[latest release](https://github.com/MH1044/splatcrab/releases/latest), unpack
+it, and run `splatcrab` in a terminal from that folder, or put the program in a
+folder on your `PATH`:
+
+- **Windows:** `splatcrab-<version>-windows-x64.zip`. It is not signed, so
+  SmartScreen may say "Windows protected your PC" the first time: choose **More
+  info**, then **Run anyway**.
+- **Linux:** `splatcrab-<version>-linux-x64.tar.gz`, for Ubuntu 22.04, Debian 12
+  and other systems with glibc 2.35 or newer.
+
+`SHA256SUMS` in the release has the checksum of each.
+
+On macOS, or to build it yourself, you need a Rust toolchain, version 1.85 or
+newer. If you do not have one, install it from <https://rustup.rs>. The crate
+has no dependencies, so a clean build takes a few seconds.
 
 Install it straight from GitHub:
 
@@ -64,7 +79,7 @@ Either puts `splatcrab` in Cargo's bin folder, `~/.cargo/bin`
 `PATH`. From then on, typing `splatcrab` in any terminal starts the REPL, with
 line editing, history and Tab completion; `splatcrab script.m` runs a script,
 `splatcrab --help` lists the options and `splatcrab --version` prints the
-version. There are no prebuilt binaries yet.
+version.
 
 ## Sign in with publik
 
@@ -124,7 +139,7 @@ quick to load however long the file has grown.
 
 ```
 $ splatcrab
-SplatCrab 0.1.0  (type 'exit' to quit)
+SplatCrab 0.1.1  (type 'exit' to quit)
 
 >> v = 1:5;
 >> for k = v
@@ -583,6 +598,11 @@ All three must be green before a commit, and CI runs them on Ubuntu and
 Windows. The tests need `curl` and no publik account: they run a debug build
 against a server of their own in publik's place, which a release build cannot
 be pointed at. `cargo run` is a build like any other and asks the real one.
+
+A release is a tag `v<version>` on `master`, with the same version in
+`Cargo.toml` and its notes in `docs/releases/<version>.md`.
+`.github/workflows/release.yml` builds and tests the Windows and Linux programs
+from it and uploads them.
 
 Tests are golden files under `tests/cases/`: a `.m` script beside the exact
 output it must produce, or a `.repl` session beside the transcript the

@@ -1,0 +1,163 @@
+# A release is a pushed tag, v<version>. This builds SplatCrab from that commit
+# on Windows and Linux, tests the very programs it packs, and only then makes
+# the GitHub release and uploads them. Nothing is uploaded by hand.
+#
+# Started by hand from the Actions page it does the same up to the packing, and
+# makes no release: the files stay with the run.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  version:
+    name: version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: The tag, Cargo.toml, Cargo.lock and the notes agree
+        id: version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          locked=$(grep -A1 '^name = "splatcrab"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')
+          echo "Cargo.toml $version, Cargo.lock $locked, ref $GITHUB_REF"
+          [ -n "$version" ] && [ "$version" = "$locked" ]
+          [ -s "docs/releases/$version.md" ] || { echo "docs/releases/$version.md is missing" >&2; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "the tag is not v$version" >&2; exit 1; }
+            git merge-base --is-ancestor "$GITHUB_SHA" origin/master || { echo "the tag is not on master" >&2; exit 1; }
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.name }}
+    needs: version
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest Ubuntu there is a runner for: a program linked there
+          # starts on that one's C library and every newer one.
+          - name: linux-x64
+            os: ubuntu-22.04
+            rustflags: ""
+          # The C runtime goes into the program, so that it starts on a
+          # Windows without the Visual C++ redistributable.
+          - name: windows-x64
+            os: windows-latest
+            rustflags: -C target-feature=+crt-static
+    env:
+      RUSTFLAGS: ${{ matrix.rustflags }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          rustup update --no-self-update stable
+          rustup default stable
+          rustc --version && cargo --version
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Release build
+        run: cargo build --release --locked
+
+      # The same two steps as CI, on the program that is packed below.
+      - name: Release build, sign-in
+        run: cargo test --release --locked --test publik
+
+      - name: Release build, publik app token
+        run: cargo test --release --locked --test publik -- --ignored
+
+      - name: The program is whole
+        run: |
+          program=target/release/splatcrab
+          [ "$RUNNER_OS" = Windows ] && program=$program.exe
+          [ "$("$program" --version | tr -d '\r')" = "SplatCrab $VERSION" ]
+          grep -qaF "$(tr -d '\r\n' < publik-app-token.txt)" "$program"
+          if grep -qaF PUBLIK_ORIGIN "$program"; then
+            echo "this build can be pointed away from publik" >&2
+            exit 1
+          fi
+          if [ "$RUNNER_OS" = Windows ] && grep -qaiE 'vcruntime140|api-ms-win-crt' "$program"; then
+            echo "this build needs the Visual C++ redistributable" >&2
+            exit 1
+          fi
+          if [ "$RUNNER_OS" = Linux ]; then
+            echo "needs $(objdump -T "$program" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1) or newer"
+          fi
+
+      - name: Pack
+        run: |
+          name=splatcrab-$VERSION-${{ matrix.name }}
+          mkdir -p "dist/$name"
+          cp README.md LICENSE "dist/$name/"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp target/release/splatcrab.exe "dist/$name/"
+            (cd dist && 7z a -tzip "$name.zip" "$name" > /dev/null)
+          else
+            cp target/release/splatcrab "dist/$name/"
+            tar -C dist -czf "dist/$name.tar.gz" --owner=0 --group=0 "$name"
+          fi
+          rm -r "dist/$name"
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: publish
+    if: github.ref_type == 'tag'
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      # A draft until every file is up, so that nobody finds half a release.
+      - name: Release
+        run: |
+          cd dist
+          [ -s "splatcrab-$VERSION-windows-x64.zip" ] && [ -s "splatcrab-$VERSION-linux-x64.tar.gz" ]
+          sha256sum splatcrab-* | tee SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+            --title "SplatCrab $VERSION" --notes-file "../docs/releases/$VERSION.md" splatcrab-* SHA256SUMS
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" \
+            --jq '.assets[] | "\(.name)  \(.size) bytes  uploaded by \(.uploader.login)"'
